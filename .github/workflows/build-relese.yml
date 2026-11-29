@@ -13,6 +13,15 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.7 }
+      # APK debug selalu dibangun duluan: ditandatangani kunci debug,
+      # bisa langsung dipasang untuk tes walau keystore rilis belum dipasang.
+      - name: Build debug APK (untuk tes)
+        working-directory: GitHubDevCompanion
+        run: gradle assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: GitHubDevCompanion/app/build/outputs/apk/debug/*.apk
       - name: Decode keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -20,6 +29,8 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/ghdev.jks"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/ghdev.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret KEYSTORE_BASE64 kosong — APK rilis akan UNSIGNED dan tidak bisa dipasang. Pasang 4 Secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) di repo ini, lalu Run ulang. Untuk tes sekarang pakai artifact app-debug."
           fi
       - name: Build release APK
         working-directory: GitHubDevCompanion
@@ -28,6 +39,22 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
+      # Jangan pernah menerbitkan APK unsigned ke Release: Android menolaknya
+      # (INSTALL_PARSE_FAILED_NO_CERTIFICATES). Gagalkan dengan pesan jelas.
+      - name: Verify APK signed
+        run: |
+          APK=$(find GitHubDevCompanion/app/build/outputs/apk/release -name '*.apk' | head -1)
+          echo "APK rilis: $APK"
+          case "$APK" in
+            *unsigned*)
+              echo "::error::APK rilis UNSIGNED ($APK) — keystore Secrets belum dipasang di repo ini. Buat 4 Secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD (Settings > Secrets and variables > Actions), lalu Run ulang workflow. APK debug yang bisa dipasang ada di artifact app-debug run ini."
+              exit 1
+              ;;
+          esac
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK" | head -5
+          fi
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
