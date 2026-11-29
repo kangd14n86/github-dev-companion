@@ -45,10 +45,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          # Buang spasi/enter yang ikut tersalin dari HP, lalu pakai nilai
+          # bersih ini untuk langkah Build release berikutnya.
+          KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '[:space:]')"
+          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "Alias di dalam keystore:"
           keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" 2>&1 | grep -iE "PrivateKeyEntry|trustedCertEntry" || true
           if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
-            echo "::error::Secret KEY_ALIAS ('$KEY_ALIAS') tidak ditemukan di keystore. Samakan KEY_ALIAS dengan alias pada daftar di atas (mis. 'lotus' bila memakai lotus.jks, 'ghdev' bila ghdev.jks), dan pastikan KEYSTORE_PASSWORD serta KEY_PASSWORD benar. Cek lokal di Termux: keytool -list -keystore <file>.jks"
+            echo "::error::Secret KEY_ALIAS tidak ditemukan di keystore. Samakan KEY_ALIAS dengan alias pada daftar di atas (mis. 'lotus' bila memakai lotus.jks, 'ghdev' bila ghdev.jks), dan pastikan KEYSTORE_PASSWORD serta KEY_PASSWORD benar. Cek lokal di Termux: keytool -list -keystore <file>.jks"
             exit 1
           fi
           echo "Alias '$KEY_ALIAS' ditemukan OK."
@@ -56,7 +60,7 @@ jobs:
         working-directory: GitHubDevCompanion
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          # KEY_ALIAS berasal dari $GITHUB_ENV (sudah dibersihkan di langkah Cek alias)
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
       # Jangan pernah menerbitkan APK unsigned ke Release: Android menolaknya
